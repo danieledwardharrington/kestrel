@@ -59,6 +59,11 @@ public class AppSettings
     public CloseWindowAction CloseWindowAction { get; set; } = CloseWindowAction.MinimizeToTray;
 
     /// <summary>
+    /// Whether the "FPS" unit label is shown next to the frame rate value.
+    /// </summary>
+    public bool ShowFpsLabel { get; set; } = true;
+
+    /// <summary>
     /// Overlay padding in pixels (0-32, default 8).
     /// </summary>
     public int Padding { get; set; } = 8;
@@ -138,6 +143,7 @@ public class AppSettings
         IsOverlayVisible = true;
         IsPositionUnlocked = false;
         CloseWindowAction = CloseWindowAction.MinimizeToTray;
+        ShowFpsLabel = true;
         Padding = 8;
         FontSize = 18;
         FontWeight = System.Windows.FontWeight.FromOpenTypeWeight(600);

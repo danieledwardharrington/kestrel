@@ -32,6 +32,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
     private string _backgroundColor = "#000000";
     private int _backgroundOpacity = 65;
     private bool _isPositionUnlocked;
+    private bool _showFpsLabel = true;
     private bool _isOledBurnInProtectionEnabled;
     private int _pixelShiftDistance = 3;
     private int _pixelShiftIntervalMinutes = 2;
@@ -226,6 +227,21 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
 
     public string UnitText => "FPS";
 
+    public bool ShowFpsLabel
+    {
+        get => _showFpsLabel;
+        set
+        {
+            if (SetProperty(ref _showFpsLabel, value))
+            {
+                OnPropertyChanged(nameof(LabelVisibility));
+                UpdateSettings(s => s.ShowFpsLabel = value);
+            }
+        }
+    }
+
+    public Visibility LabelVisibility => _showFpsLabel ? Visibility.Visible : Visibility.Collapsed;
+
     public SolidColorBrush BackgroundColorBrush => _backgroundColorBrush;
 
     public SolidColorBrush FontColorBrush => _fontColorBrush;
@@ -278,6 +294,10 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             SetProperty(ref _backgroundColor, settings.BackgroundColor, nameof(BackgroundColor));
             SetProperty(ref _backgroundOpacity, Math.Clamp(settings.BackgroundOpacity, 0, 100), nameof(BackgroundOpacity));
             SetProperty(ref _isPositionUnlocked, settings.IsPositionUnlocked, nameof(IsPositionUnlocked));
+            if (SetProperty(ref _showFpsLabel, settings.ShowFpsLabel, nameof(ShowFpsLabel)))
+            {
+                OnPropertyChanged(nameof(LabelVisibility));
+            }
             _isOledBurnInProtectionEnabled = settings.IsOledBurnInProtectionEnabled;
             _pixelShiftDistance = Math.Clamp(settings.PixelShiftDistance, 1, 15);
             _pixelShiftIntervalMinutes = Math.Clamp(settings.PixelShiftIntervalMinutes, 1, 30);

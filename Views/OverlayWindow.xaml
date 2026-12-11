@@ -4,8 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="OverlayWindow"
     SizeToContent="WidthAndHeight"
-    MinWidth="64"
-    MinHeight="32"
+    MinWidth="16"
+    MinHeight="16"
     WindowStyle="None"
     AllowsTransparency="True"
     Background="Transparent"
@@ -34,18 +34,19 @@
             </Border.RenderTransform>
             <StackPanel
                 Orientation="Horizontal"
-                HorizontalAlignment="Center"
+                HorizontalAlignment="Left"
                 VerticalAlignment="Center">
                 <!-- Unit Display -->
                 <TextBlock
                     Text="{Binding UnitText}"
+                    FontSize="{Binding FontSize}"
                     FontWeight="{Binding FontWeight}"
                     Foreground="{Binding FontColorBrush}"
                     Opacity="{Binding TextOpacityValue}"
+                    Visibility="{Binding LabelVisibility}"
                     Style="{StaticResource OverlayText}"
-                    Margin="0,0,6,2"
-                    VerticalAlignment="Bottom"
-                    FontSize="12" />
+                    Margin="0,0,6,0"
+                    VerticalAlignment="Center" />
 
                 <!-- FPS Display -->
                 <TextBlock

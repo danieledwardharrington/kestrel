@@ -97,7 +97,8 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <CheckBox Content="Dynamic FPS Color (&lt;30 Red, 30–59 Yellow, ≥60 Green)" IsChecked="{Binding IsDynamicFontColor}" Margin="0,4,0,10" />
+                        <CheckBox Content="Show FPS Label" IsChecked="{Binding ShowFpsLabel}" Margin="0,4,0,6" />
+                        <CheckBox Content="Dynamic FPS Color (&lt;30 Red, 30–59 Yellow, ≥60 Green)" IsChecked="{Binding IsDynamicFontColor}" Margin="0,0,0,10" />
 
                         <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>

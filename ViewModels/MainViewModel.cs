@@ -297,6 +297,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool ShowFpsLabel
+    {
+        get => _settingsService.Settings.ShowFpsLabel;
+        set
+        {
+            if (_settingsService.Settings.ShowFpsLabel != value)
+            {
+                _settingsService.UpdateProperties(s => s.ShowFpsLabel = value);
+                OnPropertyChanged();
+            }
+        }
+    }
+
     public bool IsDynamicFontColor
     {
         get => _settingsService.Settings.FontColorMode == FontColorMode.Dynamic;
