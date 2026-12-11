@@ -18,14 +18,14 @@ Kestrel captures real-time frame presentation telemetry at the OS level with min
 - **Flexible Positioning:** Snap to 6 preset anchors (**Top Left**, **Top Center**, **Top Right**, **Bottom Left**, **Bottom Center**, **Bottom Right**) or unlock the overlay to drag it anywhere on screen. Press `Escape` while unlocked to lock and save the custom coordinates immediately.
 - **Typography & Layout:** Adjust padding (`0–32 px`), font size (`12–48 pt`), and font weight (`Light`, `Regular`, `SemiBold`, `Bold`).
 - **Static & Dynamic Color Modes:** Use a custom static font color (default `#FFFFFF`) or enable dynamic FPS thresholds (`< 30 FPS` Red, `30–59 FPS` Yellow, `>= 60 FPS` Green).
-- **Independent Opacity Controls:** Adjust text opacity (`10%–100%`) and background opacity (`0%–100%`, supporting a fully transparent background) separately.
+- **Independent Opacity Controls:** Adjust text opacity (`10%–100%`) and background opacity (`0%–100%`, supporting a fully transparent background) separately via sliders or numeric inputs.
 
 ### OLED Burn-In Protection & Controls
 - **Pixel Shift:** Periodically offsets the overlay text within a bounded perimeter grid to prevent static burn-in on OLED displays, with configurable shift distance (default `3 px`) and interval (default `2 min`).
 - **Global Hotkey:** System-wide visibility toggle (default `Ctrl + Shift + F`, customizable) using Win32 `RegisterHotKey`.
 
 ### System Integration
-- **Fluent Design Settings UI:** Native Windows 11 Mica backdrop and card layout defaulting to Dark mode, with Light and System theme options.
+- **Fluent Design Settings UI:** Native Windows 11 Mica backdrop and collapsible section layout defaulting to Dark mode, with Light and System theme options.
 - **System Tray & Close Behavior:** Configure closing the customization window to either minimize to the system tray or exit the application.
 - **Elevated Auto-Startup:** Registers a highest-privilege Windows Task Scheduler entry (`ONLOGON`) when launch-at-startup is enabled so elevated ETW capture starts cleanly at login.
 - **One-Click Reset:** Restore all visual, hotkey, and behavior preferences to factory defaults at any time.
@@ -46,17 +46,19 @@ Kestrel follows MVVM and SOLID principles using `CommunityToolkit.Mvvm` and `Mic
 
 ```text
 Kestrel/
+├── Assets/
+│   └── appicon.ico                  # Multi-resolution application and tray icon
 ├── Core/
 │   ├── Interfaces/
 │   │   └── IMetricProvider.cs       # Extensible telemetry provider abstraction
 │   └── Models/
 │       ├── AppSettings.cs           # Strongly-typed user configuration & defaults
-│       ├── MonitorInfo.cs           # Display enumeration DTO
-│       └── TargetProcessInfo.cs     # Windowed process selector DTO
+│       └── MonitorInfo.cs           # Display enumeration & process selector DTOs
 ├── Interop/
 │   └── Win32Native.cs               # P/Invoke declarations (Window styles, Hotkeys, Foreground PID)
+├── Metrics/
+│   └── FpsMetricProvider.cs         # Real-time ETW DXGI/DxgKrnl frame counter
 ├── Services/
-│   ├── FpsMetricProvider.cs         # Real-time ETW DXGI/DxgKrnl frame counter
 │   ├── TelemetryEngine.cs           # 1000ms PeriodicTimer background polling loop
 │   ├── SettingsService.cs           # JSON persistence (%AppData%\Kestrel\settings.json)
 │   ├── StartupService.cs            # Task Scheduler management for elevated startup
@@ -67,6 +69,7 @@ Kestrel/
 ├── Views/
 │   ├── MainWindow.xaml              # Fluent Design configuration window
 │   └── OverlayWindow.xaml           # Borderless click-through HUD window
+├── App.xaml(.cs)                    # DI container, theme setup, and tray icon lifecycle
 └── app.manifest                     # Requests requireAdministrator for ETW access
 ```
 
@@ -84,8 +87,8 @@ Kestrel/
 
 ### 1. Clone and Build
 ```powershell
-git clone [https://github.com/](https://github.com/)<your-username>/Kestrel.git
-cd Kestrel
+git clone https://github.com/danieledwardharrington/kestrel.git
+cd kestrel
 dotnet restore
 dotnet build -c Release
 ```
@@ -106,7 +109,7 @@ bin\Release\net11.0-windows10.0.19041.0\win-x64\publish\Kestrel.exe
 ```
 
 ### 3. Build a Windows Installer (Optional)
-To package Kestrel into an installer (`Kestrel-Setup.exe`) using [Inno Setup](https://jrsoftware.org/isinfo.php):
+To package Kestrel into an installer (`Kestrel-Setup.exe`) using [Inno Setup](https://jrsoftware.org/isinfo.php) (requires your own `Kestrel.iss` script, not included in this repository):
 
 ```powershell
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false
@@ -134,4 +137,4 @@ Portions of Kestrel's codebase and documentation were drafted with the assistanc
 
 ## License
 
-Distributed under the MIT License. See `LICENSE` for more information.
+Distributed under the MIT License.
