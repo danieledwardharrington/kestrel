@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Kestrel")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+fe1a51fa4a65cd0c71881dd436ebf2a279bae6a7")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+9b5ec009c11e06a1f302e1b404a93a83363e007b")]
 [assembly: System.Reflection.AssemblyProductAttribute("Kestrel")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Kestrel")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

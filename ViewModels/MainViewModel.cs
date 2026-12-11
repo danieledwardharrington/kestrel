@@ -14,6 +14,7 @@ using Kestrel.Core.Models;
 using Kestrel.Services;
 using Kestrel.Views;
 
+public sealed record AnchorOption(string DisplayName, OverlayAnchor Anchor);
 public sealed record FontWeightOption(string Name, FontWeight Weight);
 public sealed record HotkeyModifierOption(string DisplayName, HotkeyModifier Modifiers);
 public sealed record HotkeyKeyOption(string DisplayName, int VirtualKey);
@@ -32,7 +33,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private static readonly ApplicationTheme[] CachedThemes = Enum.GetValues<ApplicationTheme>();
     private static readonly TargetMode[] CachedTargetModes = Enum.GetValues<TargetMode>();
-    private static readonly OverlayAnchor[] CachedAnchors = Enum.GetValues<OverlayAnchor>();
+    private static readonly AnchorOption[] CachedAnchors =
+    [
+        new("Top Left", OverlayAnchor.TopLeft),
+        new("Top Center", OverlayAnchor.TopCenter),
+        new("Top Right", OverlayAnchor.TopRight),
+        new("Bottom Left", OverlayAnchor.BottomLeft),
+        new("Bottom Center", OverlayAnchor.BottomCenter),
+        new("Bottom Right", OverlayAnchor.BottomRight)
+    ];
     private static readonly FontWeightOption[] CachedFontWeights =
     [
         new("Light", System.Windows.FontWeights.Light),
@@ -76,7 +85,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<ApplicationTheme> Themes => CachedThemes;
     public IReadOnlyList<TargetMode> TargetModes => CachedTargetModes;
-    public IReadOnlyList<OverlayAnchor> AnchorPositions => CachedAnchors;
+    public IReadOnlyList<AnchorOption> AnchorPositions => CachedAnchors;
     public IReadOnlyList<FontWeightOption> FontWeights => CachedFontWeights;
     public IReadOnlyList<HotkeyModifierOption> HotkeyModifiers => CachedHotkeyModifiers;
     public IReadOnlyList<HotkeyKeyOption> HotkeyKeys => CachedHotkeyKeys;
@@ -189,14 +198,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public OverlayAnchor SelectedAnchor
+    public AnchorOption SelectedAnchor
     {
-        get => _settingsService.Settings.Anchor;
+        get => CachedAnchors.FirstOrDefault(a => a.Anchor == _settingsService.Settings.Anchor)
+               ?? CachedAnchors[0];
         set
         {
-            if (_settingsService.Settings.Anchor != value)
+            if (value != null && _settingsService.Settings.Anchor != value.Anchor)
             {
-                _settingsService.UpdateProperties(s => s.Anchor = value);
+                _settingsService.UpdateProperties(s => s.Anchor = value.Anchor);
                 OnPropertyChanged();
             }
         }
