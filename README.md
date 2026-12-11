@@ -1,0 +1,137 @@
+# Kestrel
+
+A lightweight, native Windows 11 FPS counter and gaming overlay built with C#, .NET 11, WPF-UI, and Event Tracing for Windows (ETW).
+
+Kestrel captures real-time frame presentation telemetry at the OS level with minimal CPU and GPU overhead, rendering a customizable, click-through HUD over windowed and borderless fullscreen games without DLL injection.
+
+---
+
+## Features
+
+### Telemetry & Capture
+- **OS-Level Frame Tracking:** Reads `Microsoft-Windows-DXGI` and `Microsoft-Windows-DxgKrnl` frame presentation events via ETW at a `1000ms` polling interval.
+- **Automatic & Manual Targeting:** Tracks the active foreground window automatically or locks onto a specific running application selected from a dropdown.
+- **Extensible Metric Pipeline:** Built around an `IMetricProvider` contract so additional telemetry (frametime, 1% lows, CPU load, GPU temperature) can be added without modifying the overlay or settings architecture.
+
+### Overlay Customization
+- **Multi-Monitor Support:** Select any connected display as the host monitor for the HUD.
+- **Flexible Positioning:** Snap to 6 preset anchors (**Top Left**, **Top Center**, **Top Right**, **Bottom Left**, **Bottom Center**, **Bottom Right**) or unlock the overlay to drag it anywhere on screen. Press `Escape` while unlocked to lock and save the custom coordinates immediately.
+- **Typography & Layout:** Adjust padding (`0–32 px`), font size (`12–48 pt`), and font weight (`Light`, `Regular`, `SemiBold`, `Bold`).
+- **Static & Dynamic Color Modes:** Use a custom static font color (default `#FFFFFF`) or enable dynamic FPS thresholds (`< 30 FPS` Red, `30–59 FPS` Yellow, `>= 60 FPS` Green).
+- **Independent Opacity Controls:** Adjust text opacity (`10%–100%`) and background opacity (`0%–100%`, supporting a fully transparent background) separately.
+
+### OLED Burn-In Protection & Controls
+- **Pixel Shift:** Periodically offsets the overlay text within a bounded perimeter grid to prevent static burn-in on OLED displays, with configurable shift distance (default `3 px`) and interval (default `2 min`).
+- **Global Hotkey:** System-wide visibility toggle (default `Ctrl + Shift + F`, customizable) using Win32 `RegisterHotKey`.
+
+### System Integration
+- **Fluent Design Settings UI:** Native Windows 11 Mica backdrop and card layout defaulting to Dark mode, with Light and System theme options.
+- **System Tray & Close Behavior:** Configure closing the customization window to either minimize to the system tray or exit the application.
+- **Elevated Auto-Startup:** Registers a highest-privilege Windows Task Scheduler entry (`ONLOGON`) when launch-at-startup is enabled so elevated ETW capture starts cleanly at login.
+- **One-Click Reset:** Restore all visual, hotkey, and behavior preferences to factory defaults at any time.
+
+---
+
+## Anti-Cheat Compatibility
+
+Kestrel does not inject DLLs into game processes, hook DirectX/Vulkan graphics pipelines, read process memory (`OpenProcess`), or install low-level input hooks (`SetWindowsHookEx`). Frame counts are observed passively through standard Windows ETW providers—the same OS telemetry mechanism used by Intel PresentMon and NVIDIA FrameView.
+
+> **Note on Fullscreen Modes:** Kestrel renders as an external click-through desktop window (`WS_EX_TRANSPARENT | WS_EX_TOPMOST`). It displays over **Windowed** and **Borderless Fullscreen** games (including DirectX 12 and Vulkan games using Windows Flip Model). Games running in legacy **Exclusive Fullscreen** bypass desktop overlays; ETW will continue logging FPS in the background, but the HUD will only be visible in Windowed or Borderless mode.
+
+---
+
+## Project Architecture
+
+Kestrel follows MVVM and SOLID principles using `CommunityToolkit.Mvvm` and `Microsoft.Extensions.DependencyInjection`:
+
+```text
+Kestrel/
+├── Core/
+│   ├── Interfaces/
+│   │   └── IMetricProvider.cs       # Extensible telemetry provider abstraction
+│   └── Models/
+│       ├── AppSettings.cs           # Strongly-typed user configuration & defaults
+│       ├── MonitorInfo.cs           # Display enumeration DTO
+│       └── TargetProcessInfo.cs     # Windowed process selector DTO
+├── Interop/
+│   └── Win32Native.cs               # P/Invoke declarations (Window styles, Hotkeys, Foreground PID)
+├── Services/
+│   ├── FpsMetricProvider.cs         # Real-time ETW DXGI/DxgKrnl frame counter
+│   ├── TelemetryEngine.cs           # 1000ms PeriodicTimer background polling loop
+│   ├── SettingsService.cs           # JSON persistence (%AppData%\Kestrel\settings.json)
+│   ├── StartupService.cs            # Task Scheduler management for elevated startup
+│   └── HotkeyService.cs             # HwndSource global hotkey listener
+├── ViewModels/
+│   ├── MainViewModel.cs             # Settings UI state and commands
+│   └── OverlayViewModel.cs          # Live HUD bindings, dynamic color, and pixel-shift state
+├── Views/
+│   ├── MainWindow.xaml              # Fluent Design configuration window
+│   └── OverlayWindow.xaml           # Borderless click-through HUD window
+└── app.manifest                     # Requests requireAdministrator for ETW access
+```
+
+---
+
+## Prerequisites
+
+- **OS:** Windows 11 (or Windows 10 version 19041 / build 19041 or later)
+- **SDK:** [.NET 11 SDK](https://dotnet.microsoft.com/) (`net11.0-windows10.0.19041.0`)
+- **Privileges:** Administrator rights (required by Windows to open real-time DXGI/kernel ETW sessions)
+
+---
+
+## Building from Source
+
+### 1. Clone and Build
+```powershell
+git clone [https://github.com/](https://github.com/)<your-username>/Kestrel.git
+cd Kestrel
+dotnet restore
+dotnet build -c Release
+```
+
+### 2. Publish a Standalone Single-File Executable
+Because `Microsoft.Diagnostics.Tracing.TraceEvent` bundles native libraries, include native extraction flags when publishing a self-contained binary:
+
+```powershell
+dotnet publish -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true `
+  -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true
+```
+
+The standalone executable will be generated at:
+```text
+bin\Release\net11.0-windows10.0.19041.0\win-x64\publish\Kestrel.exe
+```
+
+### 3. Build a Windows Installer (Optional)
+To package Kestrel into an installer (`Kestrel-Setup.exe`) using [Inno Setup](https://jrsoftware.org/isinfo.php):
+
+```powershell
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\Kestrel.iss
+```
+
+---
+
+## Default Controls & Configuration Paths
+
+| Item | Default / Location |
+| :--- | :--- |
+| **Toggle Overlay Hotkey** | `Ctrl + Shift + F` |
+| **Exit Overlay Drag Mode** | `Escape` (locks position and saves coordinates) |
+| **Configuration File** | `%AppData%\Kestrel\settings.json` |
+| **Startup Scheduled Task** | `Kestrel` (created in Windows Task Scheduler when enabled) |
+
+---
+
+## AI Disclosure
+
+Portions of Kestrel's codebase and documentation were drafted with the assistance of AI coding tools and reviewed by the project maintainer.
+
+---
+
+## License
+
+Distributed under the MIT License. See `LICENSE` for more information.
