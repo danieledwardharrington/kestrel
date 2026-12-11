@@ -1,6 +1,6 @@
 namespace Kestrel.ViewModels;
 
-using System.Windows;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -9,11 +9,16 @@ using Kestrel.Services;
 
 /// <summary>
 /// View model for the overlay window.
-/// Manages overlay state, positioning, and appearance settings.
+/// Manages overlay state, positioning, telemetry binding, and appearance settings.
 /// </summary>
-public partial class OverlayViewModel : ObservableObject
+public partial class OverlayViewModel : ObservableObject, IDisposable
 {
     private readonly SettingsService _settingsService;
+    private readonly TelemetryEngine _telemetryEngine;
+
+    private System.Timers.Timer? _pixelShiftTimer;
+    private int _pixelShiftPhase;
+    private bool _isSyncingFromSettings;
 
     private OverlayAnchor _anchor;
     private int _customOffsetX;
@@ -26,28 +31,27 @@ public partial class OverlayViewModel : ObservableObject
     private int _textOpacity = 100;
     private string _backgroundColor = "#000000";
     private int _backgroundOpacity = 65;
-    private bool _isPositionUnlocked = false;
-    private double _pixelShiftOffsetX = 0;
-    private double _pixelShiftOffsetY = 0;
-    private double _pixelShiftOffset = 0;
+    private bool _isPositionUnlocked;
+    private bool _isOledBurnInProtectionEnabled;
+    private int _pixelShiftDistance = 3;
+    private int _pixelShiftIntervalMinutes = 2;
+    private double _pixelShiftOffsetX;
+    private double _pixelShiftOffsetY;
 
-    public OverlayViewModel(SettingsService settingsService)
+    private SolidColorBrush _backgroundColorBrush = Brushes.Black;
+    private SolidColorBrush _fontColorBrush = Brushes.White;
+
+    public OverlayViewModel(SettingsService settingsService, TelemetryEngine telemetryEngine)
     {
-        _settingsService = settingsService;
+        _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
+        _telemetryEngine = telemetryEngine ?? throw new ArgumentNullException(nameof(telemetryEngine));
 
-        var settings = settingsService.Settings;
-        _anchor = settings.Anchor;
-        _customOffsetX = settings.CustomOffsetX;
-        _customOffsetY = settings.CustomOffsetY;
-        _padding = settings.Padding;
-        _fontSize = settings.FontSize;
-        _fontWeight = settings.FontWeight;
-        _fontColorMode = settings.FontColorMode;
-        _fontColor = settings.FontColor;
-        _textOpacity = settings.TextOpacity;
-        _backgroundColor = settings.BackgroundColor;
-        _backgroundOpacity = settings.BackgroundOpacity;
-        _isPositionUnlocked = settings.IsPositionUnlocked;
+        SyncFromSettings();
+        RebuildBrushes();
+        ConfigurePixelShiftTimer();
+
+        _telemetryEngine.PropertyChanged += OnTelemetryPropertyChanged;
+        _settingsService.SettingsChanged += OnSettingsChanged;
     }
 
     public OverlayAnchor Anchor
@@ -91,21 +95,26 @@ public partial class OverlayViewModel : ObservableObject
         get => _padding;
         set
         {
-            if (SetProperty(ref _padding, Math.Max(0, Math.Min(32, value))))
+            int clamped = Math.Clamp(value, 0, 32);
+            if (SetProperty(ref _padding, clamped))
             {
-                UpdateSettings(s => s.Padding = value);
+                OnPropertyChanged(nameof(OverlayPadding));
+                UpdateSettings(s => s.Padding = clamped);
             }
         }
     }
+
+    public Thickness OverlayPadding => new(_padding);
 
     public int FontSize
     {
         get => _fontSize;
         set
         {
-            if (SetProperty(ref _fontSize, Math.Max(12, Math.Min(48, value))))
+            int clamped = Math.Clamp(value, 12, 48);
+            if (SetProperty(ref _fontSize, clamped))
             {
-                UpdateSettings(s => s.FontSize = value);
+                UpdateSettings(s => s.FontSize = clamped);
             }
         }
     }
@@ -129,6 +138,7 @@ public partial class OverlayViewModel : ObservableObject
         {
             if (SetProperty(ref _fontColorMode, value))
             {
+                RebuildFontBrush();
                 UpdateSettings(s => s.FontColorMode = value);
             }
         }
@@ -141,6 +151,7 @@ public partial class OverlayViewModel : ObservableObject
         {
             if (SetProperty(ref _fontColor, value))
             {
+                RebuildFontBrush();
                 UpdateSettings(s => s.FontColor = value);
             }
         }
@@ -151,9 +162,11 @@ public partial class OverlayViewModel : ObservableObject
         get => _textOpacity;
         set
         {
-            if (SetProperty(ref _textOpacity, Math.Max(10, Math.Min(100, value))))
+            int clamped = Math.Clamp(value, 10, 100);
+            if (SetProperty(ref _textOpacity, clamped))
             {
-                UpdateSettings(s => s.TextOpacity = value);
+                OnPropertyChanged(nameof(TextOpacityValue));
+                UpdateSettings(s => s.TextOpacity = clamped);
             }
         }
     }
@@ -165,6 +178,7 @@ public partial class OverlayViewModel : ObservableObject
         {
             if (SetProperty(ref _backgroundColor, value))
             {
+                RebuildBackgroundBrush();
                 UpdateSettings(s => s.BackgroundColor = value);
             }
         }
@@ -175,9 +189,11 @@ public partial class OverlayViewModel : ObservableObject
         get => _backgroundOpacity;
         set
         {
-            if (SetProperty(ref _backgroundOpacity, Math.Max(0, Math.Min(100, value))))
+            int clamped = Math.Clamp(value, 0, 100);
+            if (SetProperty(ref _backgroundOpacity, clamped))
             {
-                UpdateSettings(s => s.BackgroundOpacity = value);
+                RebuildBackgroundBrush();
+                UpdateSettings(s => s.BackgroundOpacity = clamped);
             }
         }
     }
@@ -210,105 +226,200 @@ public partial class OverlayViewModel : ObservableObject
 
     public string UnitText => "FPS";
 
-    public SolidColorBrush BackgroundColorBrush
+    public SolidColorBrush BackgroundColorBrush => _backgroundColorBrush;
+
+    public SolidColorBrush FontColorBrush => _fontColorBrush;
+
+    public double TextOpacityValue => _textOpacity / 100.0;
+
+    private void OnTelemetryPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        get
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == "FpsMetricProvider")
         {
-            if (ColorConverter.ConvertFromString(BackgroundColor) is Color color)
+            OnPropertyChanged(nameof(FpsText));
+            if (_fontColorMode == FontColorMode.Dynamic)
             {
-                byte alpha = (byte)((BackgroundOpacity * 255) / 100);
-                return new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
+                RebuildFontBrush();
             }
-            return Brushes.Black;
         }
     }
 
-    public SolidColorBrush FontColorBrush
+    private void OnSettingsChanged(object? sender, EventArgs e)
     {
-        get
-        {
-            var color = GetDynamicFontColor();
-            return new SolidColorBrush(color);
-        }
+        if (_isSyncingFromSettings)
+            return;
+
+        SyncFromSettings();
+        RebuildBrushes();
+        ConfigurePixelShiftTimer();
     }
 
-    public double TextOpacityValue => (double)TextOpacity / 100.0;
-
-    private TelemetryEngine _telemetryEngine;
-
-    public OverlayViewModel(SettingsService settingsService, TelemetryEngine telemetryEngine)
+    private void SyncFromSettings()
     {
-        _settingsService = settingsService;
-        _telemetryEngine = telemetryEngine;
-
-        var settings = settingsService.Settings;
-        _anchor = settings.Anchor;
-        _customOffsetX = settings.CustomOffsetX;
-        _customOffsetY = settings.CustomOffsetY;
-        _padding = settings.Padding;
-        _fontSize = settings.FontSize;
-        _fontWeight = settings.FontWeight;
-        _fontColorMode = settings.FontColorMode;
-        _fontColor = settings.FontColor;
-        _textOpacity = settings.TextOpacity;
-        _backgroundColor = settings.BackgroundColor;
-        _backgroundOpacity = settings.BackgroundOpacity;
-        _isPositionUnlocked = settings.IsPositionUnlocked;
-    }
-
-    private Color GetDynamicFontColor()
-    {
-        if (FontColorMode != FontColorMode.Dynamic)
+        var settings = _settingsService.Settings;
+        _isSyncingFromSettings = true;
+        try
         {
-            if (ColorConverter.ConvertFromString(FontColor) is Color color)
+            SetProperty(ref _anchor, settings.Anchor, nameof(Anchor));
+            SetProperty(ref _customOffsetX, settings.CustomOffsetX, nameof(CustomOffsetX));
+            SetProperty(ref _customOffsetY, settings.CustomOffsetY, nameof(CustomOffsetY));
+            if (SetProperty(ref _padding, Math.Clamp(settings.Padding, 0, 32), nameof(Padding)))
             {
-                byte alpha = (byte)((TextOpacity * 255) / 100);
-                return Color.FromRgb(color.R, color.G, color.B);
+                OnPropertyChanged(nameof(OverlayPadding));
+            }
+            SetProperty(ref _fontSize, Math.Clamp(settings.FontSize, 12, 48), nameof(FontSize));
+            SetProperty(ref _fontWeight, settings.FontWeight, nameof(FontWeight));
+            SetProperty(ref _fontColorMode, settings.FontColorMode, nameof(FontColorMode));
+            SetProperty(ref _fontColor, settings.FontColor, nameof(FontColor));
+            if (SetProperty(ref _textOpacity, Math.Clamp(settings.TextOpacity, 10, 100), nameof(TextOpacity)))
+            {
+                OnPropertyChanged(nameof(TextOpacityValue));
+            }
+            SetProperty(ref _backgroundColor, settings.BackgroundColor, nameof(BackgroundColor));
+            SetProperty(ref _backgroundOpacity, Math.Clamp(settings.BackgroundOpacity, 0, 100), nameof(BackgroundOpacity));
+            SetProperty(ref _isPositionUnlocked, settings.IsPositionUnlocked, nameof(IsPositionUnlocked));
+            _isOledBurnInProtectionEnabled = settings.IsOledBurnInProtectionEnabled;
+            _pixelShiftDistance = Math.Clamp(settings.PixelShiftDistance, 1, 15);
+            _pixelShiftIntervalMinutes = Math.Clamp(settings.PixelShiftIntervalMinutes, 1, 30);
+        }
+        finally
+        {
+            _isSyncingFromSettings = false;
+        }
+    }
+
+    private void RebuildBrushes()
+    {
+        RebuildBackgroundBrush();
+        RebuildFontBrush();
+    }
+
+    private void RebuildBackgroundBrush()
+    {
+        Color color = Colors.Black;
+        try
+        {
+            if (ColorConverter.ConvertFromString(_backgroundColor) is Color parsed)
+            {
+                color = parsed;
+            }
+        }
+        catch
+        {
+            color = Colors.Black;
+        }
+
+        byte alpha = (byte)((_backgroundOpacity * 255) / 100);
+        var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
+        brush.Freeze();
+        if (SetProperty(ref _backgroundColorBrush, brush, nameof(BackgroundColorBrush)))
+        {
+            OnPropertyChanged(nameof(BackgroundColorBrush));
+        }
+    }
+
+    private void RebuildFontBrush()
+    {
+        var brush = new SolidColorBrush(GetEffectiveFontColor());
+        brush.Freeze();
+        if (SetProperty(ref _fontColorBrush, brush, nameof(FontColorBrush)))
+        {
+            OnPropertyChanged(nameof(FontColorBrush));
+        }
+    }
+
+    private Color GetEffectiveFontColor()
+    {
+        if (_fontColorMode != FontColorMode.Dynamic)
+        {
+            try
+            {
+                if (ColorConverter.ConvertFromString(_fontColor) is Color parsed)
+                {
+                    return Color.FromRgb(parsed.R, parsed.G, parsed.B);
+                }
+            }
+            catch
+            {
+                // Fallback to white on invalid hex string
             }
             return Colors.White;
         }
 
-        // Dynamic color based on FPS
-        var fps = _telemetryEngine.GetCurrentValue("FpsMetricProvider");
+        double fps = _telemetryEngine.GetCurrentValue("FpsMetricProvider");
         if (fps < 30)
-            return Color.FromRgb(255, 69, 58); // Red (#FF453A)
-        else if (fps < 60)
-            return Color.FromRgb(255, 214, 10); // Yellow (#FFD60A)
-        else
-            return Color.FromRgb(50, 215, 75); // Green (#32D74B)
+            return Color.FromRgb(255, 69, 58);   // Red (#FF453A)
+        if (fps < 60)
+            return Color.FromRgb(255, 214, 10);  // Yellow (#FFD60A)
+        return Color.FromRgb(50, 215, 75);       // Green (#32D74B)
     }
 
     private void UpdateSettings(Action<AppSettings> action)
     {
-        _settingsService.UpdateProperties(action);
+        if (_isSyncingFromSettings)
+            return;
+
+        _isSyncingFromSettings = true;
+        try
+        {
+            _settingsService.UpdateProperties(action);
+        }
+        finally
+        {
+            _isSyncingFromSettings = false;
+        }
     }
 
-    public void ApplyPixelShift(double distance, double intervalMinutes)
+    private void ConfigurePixelShiftTimer()
     {
-        var timer = new System.Timers.Timer(intervalMinutes * 60 * 1000);
-        timer.Elapsed += OnPixelShiftTimerElapsed;
-        timer.AutoReset = true;
-        timer.Start();
-    }
+        _pixelShiftTimer?.Stop();
+        _pixelShiftTimer?.Dispose();
+        _pixelShiftTimer = null;
 
-    private int _pixelShiftPhase = 0;
+        if (!_isOledBurnInProtectionEnabled)
+        {
+            _pixelShiftPhase = 0;
+            PixelShiftOffsetX = 0;
+            PixelShiftOffsetY = 0;
+            return;
+        }
+
+        double intervalMs = Math.Max(1, _pixelShiftIntervalMinutes) * 60.0 * 1000.0;
+        _pixelShiftTimer = new System.Timers.Timer(intervalMs)
+        {
+            AutoReset = true
+        };
+        _pixelShiftTimer.Elapsed += OnPixelShiftTimerElapsed;
+        _pixelShiftTimer.Start();
+    }
 
     private void OnPixelShiftTimerElapsed(object? sender, System.Timers.ElapsedEventArgs e)
     {
-        var distance = _settingsService.Settings.PixelShiftDistance;
+        double distance = Math.Clamp(_settingsService.Settings.PixelShiftDistance, 1, 15);
 
-        var phases = new[] {
+        (double X, double Y)[] phases =
+        [
             (0d, 0d), (distance, 0d), (distance, distance), (0d, distance),
             (-distance, distance), (-distance, 0d), (-distance, -distance), (0d, -distance)
-        };
+        ];
 
         _pixelShiftPhase = (_pixelShiftPhase + 1) % phases.Length;
         var phase = phases[_pixelShiftPhase];
 
-        Application.Current?.Dispatcher.Invoke(() =>
+        Application.Current?.Dispatcher.BeginInvoke(() =>
         {
-            PixelShiftOffsetX = phase.Item1;
-            PixelShiftOffsetY = phase.Item2;
+            PixelShiftOffsetX = phase.X;
+            PixelShiftOffsetY = phase.Y;
         });
+    }
+
+    public void Dispose()
+    {
+        _telemetryEngine.PropertyChanged -= OnTelemetryPropertyChanged;
+        _settingsService.SettingsChanged -= OnSettingsChanged;
+        _pixelShiftTimer?.Stop();
+        _pixelShiftTimer?.Dispose();
+        _pixelShiftTimer = null;
+        GC.SuppressFinalize(this);
     }
 }

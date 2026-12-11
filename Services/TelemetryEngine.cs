@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Diagnostics;
+using System.Windows;
 using System.Windows.Threading;
 using Kestrel.Core.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,10 +19,16 @@ public class TelemetryEngine : INotifyPropertyChanged, IDisposable
     private readonly object _lock = new();
 
     private PeriodicTimer? _timer;
+    private CancellationTokenSource? _cts;
     private Task? _pollingTask;
     private readonly ConcurrentDictionary<string, double> _currentValues = new();
-    private bool _isRunning = false;
+    private bool _isRunning;
     private Dispatcher? _dispatcher;
+
+    public TelemetryEngine(IServiceScopeFactory scopeFactory)
+    {
+        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
+    }
 
     /// <summary>
     /// Event triggered when a metric value changes.
@@ -54,17 +61,17 @@ public class TelemetryEngine : INotifyPropertyChanged, IDisposable
     /// </summary>
     public void Start()
     {
-        if (_isRunning)
-            return;
+        lock (_lock)
+        {
+            if (_isRunning)
+                return;
 
-        _isRunning = true;
-        _dispatcher = Dispatcher.CurrentDispatcher;
-
-        // Create a timer that fires every 1000ms (1 second)
-        _timer = new PeriodicTimer(TimeSpan.FromMilliseconds(1000));
-
-        // Start polling on a background thread
-        _pollingTask = Task.Run(() => PollMetricsAsync(_timer!));
+            _isRunning = true;
+            _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+            _cts = new CancellationTokenSource();
+            _timer = new PeriodicTimer(TimeSpan.FromMilliseconds(1000));
+            _pollingTask = Task.Run(() => PollMetricsAsync(_timer, _cts.Token));
+        }
     }
 
     /// <summary>
@@ -72,26 +79,48 @@ public class TelemetryEngine : INotifyPropertyChanged, IDisposable
     /// </summary>
     public void Stop()
     {
-        if (!_isRunning)
-            return;
+        Task? taskToWait;
+        PeriodicTimer? timerToDispose;
+        CancellationTokenSource? ctsToCancel;
 
-        _isRunning = false;
+        lock (_lock)
+        {
+            if (!_isRunning)
+                return;
 
-        _timer?.Dispose();
-        _timer = null;
+            _isRunning = false;
+            ctsToCancel = _cts;
+            _cts = null;
+            timerToDispose = _timer;
+            _timer = null;
+            taskToWait = _pollingTask;
+            _pollingTask = null;
+        }
 
-        _pollingTask?.Wait();
-        _pollingTask = null;
+        try
+        {
+            ctsToCancel?.Cancel();
+            timerToDispose?.Dispose();
+            taskToWait?.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"Error stopping telemetry engine: {ex.Message}");
+        }
+        finally
+        {
+            ctsToCancel?.Dispose();
+        }
     }
 
     /// <summary>
     /// Poll all enabled metric providers and update current values.
     /// </summary>
-    private async Task PollMetricsAsync(PeriodicTimer timer)
+    private async Task PollMetricsAsync(PeriodicTimer timer, CancellationToken cancellationToken)
     {
         try
         {
-            while (await timer.WaitForNextTickAsync())
+            while (await timer.WaitForNextTickAsync(cancellationToken))
             {
                 var valuesToUpdate = new Dictionary<string, double>();
 
@@ -114,9 +143,15 @@ public class TelemetryEngine : INotifyPropertyChanged, IDisposable
                     }
                 }
 
-                // Update values on the UI thread
-                _dispatcher?.Invoke(() =>
+                if (cancellationToken.IsCancellationRequested)
+                    break;
+
+                // Use BeginInvoke to prevent shutdown deadlocks with the UI thread.
+                _dispatcher?.BeginInvoke(() =>
                 {
+                    if (cancellationToken.IsCancellationRequested)
+                        return;
+
                     foreach (var kvp in valuesToUpdate)
                     {
                         _currentValues[kvp.Key] = kvp.Value;
@@ -127,7 +162,7 @@ public class TelemetryEngine : INotifyPropertyChanged, IDisposable
         }
         catch (OperationCanceledException)
         {
-            // Expected when timer is disposed
+            // Expected when timer is cancelled or disposed
         }
         catch (Exception ex)
         {

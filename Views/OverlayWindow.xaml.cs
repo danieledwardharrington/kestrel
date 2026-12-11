@@ -1,9 +1,14 @@
 namespace Kestrel.Views;
 
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
+using Kestrel.Core.Models;
 using Kestrel.Interop;
+using Kestrel.Services;
 using Kestrel.ViewModels;
 
 /// <summary>
@@ -12,43 +17,59 @@ using Kestrel.ViewModels;
 public partial class OverlayWindow : Window
 {
     private readonly OverlayViewModel _viewModel;
-    private bool _isDragging = false;
-    private Point _dragStartPoint;
+    private readonly SettingsService _settingsService;
+    private bool _isDragging;
+    private bool _isUpdatingOffsetsFromDrag;
+    private Point _dragStartScreenDip;
     private Point _windowStartPos;
 
-    public OverlayWindow(OverlayViewModel viewModel)
+    public OverlayWindow(OverlayViewModel viewModel, SettingsService settingsService)
     {
-        _viewModel = viewModel;
+        _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         DataContext = viewModel;
 
         InitializeComponent();
-        InitializeWindowStyles();
         InitializeDragHandling();
         InitializeHotkeyHandling();
+
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _settingsService.SettingsChanged += OnSettingsChanged;
+        SizeChanged += OnOverlaySizeChanged;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        InitializeWindowStyles();
+        UpdatePosition();
     }
 
     private void InitializeWindowStyles()
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        
-        // Apply initial window styles
-        ApplyWindowStyles(hwnd);
+        nint hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+            return;
 
-        // Hook into window messages
+        ApplyWindowStyles(hwnd);
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
     }
 
     private void ApplyWindowStyles(nint hwnd)
     {
-        var extendedStyle = Win32Native.GetWindowLong(hwnd, Win32Native.GWL_EXSTYLE);
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        nint extendedStyle = Win32Native.GetWindowLong(hwnd, Win32Native.GWL_EXSTYLE);
 
         if (_viewModel.IsPositionUnlocked)
         {
-            // Unlock mode: remove WS_EX_TRANSPARENT, keep WS_EX_TOPMOST
+            // Unlock mode: remove WS_EX_TRANSPARENT, keep WS_EX_TOPMOST and WS_EX_TOOLWINDOW
             extendedStyle &= ~Win32Native.WS_EX_TRANSPARENT;
+            extendedStyle |= Win32Native.WS_EX_TOOLWINDOW;
             extendedStyle |= Win32Native.WS_EX_TOPMOST;
             UnlockBorder.Visibility = Visibility.Visible;
-            Focus();
+            Cursor = System.Windows.Input.Cursors.SizeAll;
         }
         else
         {
@@ -57,9 +78,127 @@ public partial class OverlayWindow : Window
             extendedStyle |= Win32Native.WS_EX_TOOLWINDOW;
             extendedStyle |= Win32Native.WS_EX_TOPMOST;
             UnlockBorder.Visibility = Visibility.Hidden;
+            Cursor = System.Windows.Input.Cursors.Arrow;
         }
 
         Win32Native.SetWindowLong(hwnd, Win32Native.GWL_EXSTYLE, extendedStyle);
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(OverlayViewModel.IsPositionUnlocked):
+                nint hwnd = new WindowInteropHelper(this).Handle;
+                ApplyWindowStyles(hwnd);
+                if (_viewModel.IsPositionUnlocked && IsVisible)
+                {
+                    Activate();
+                    Focus();
+                }
+                break;
+
+            case nameof(OverlayViewModel.Anchor):
+            case nameof(OverlayViewModel.CustomOffsetX):
+            case nameof(OverlayViewModel.CustomOffsetY):
+                if (!_isUpdatingOffsetsFromDrag)
+                {
+                    UpdatePosition();
+                }
+                break;
+        }
+    }
+
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        if (!_isUpdatingOffsetsFromDrag)
+        {
+            Dispatcher.BeginInvoke(UpdatePosition);
+        }
+    }
+
+    private void OnOverlaySizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_isDragging)
+        {
+            UpdatePosition();
+        }
+    }
+
+    /// <summary>
+    /// Recomputes window coordinates from the selected monitor, anchor, and custom offsets.
+    /// </summary>
+    public void UpdatePosition()
+    {
+        if (_isDragging)
+            return;
+
+        var (baseX, baseY) = GetAnchorBasePosition();
+        Left = baseX + _viewModel.CustomOffsetX;
+        Top = baseY + _viewModel.CustomOffsetY;
+    }
+
+    private (double BaseX, double BaseY) GetAnchorBasePosition()
+    {
+        var monitor = ResolveTargetScreen();
+        var (monLeft, monTop, monWidth, monHeight) = ConvertBoundsToDips(monitor.Bounds);
+
+        double width = ActualWidth > 0 ? ActualWidth : (Width > 0 && !double.IsNaN(Width) ? Width : 80);
+        double height = ActualHeight > 0 ? ActualHeight : (Height > 0 && !double.IsNaN(Height) ? Height : 40);
+
+        double x = _viewModel.Anchor switch
+        {
+            OverlayAnchor.TopCenter or OverlayAnchor.BottomCenter => monLeft + (monWidth - width) / 2.0,
+            OverlayAnchor.TopRight or OverlayAnchor.BottomRight => monLeft + monWidth - width,
+            _ => monLeft
+        };
+
+        double y = _viewModel.Anchor switch
+        {
+            OverlayAnchor.BottomLeft or OverlayAnchor.BottomCenter or OverlayAnchor.BottomRight => monTop + monHeight - height,
+            _ => monTop
+        };
+
+        return (x, y);
+    }
+
+    private Screen ResolveTargetScreen()
+    {
+        string targetDevice = _settingsService.Settings.Monitor?.DeviceName ?? string.Empty;
+        if (!string.IsNullOrEmpty(targetDevice))
+        {
+            foreach (Screen screen in Screen.AllScreens)
+            {
+                if (string.Equals(screen.DeviceName, targetDevice, StringComparison.OrdinalIgnoreCase))
+                    return screen;
+            }
+        }
+
+        return Screen.PrimaryScreen ?? Screen.AllScreens[0];
+    }
+
+    private (double Left, double Top, double Width, double Height) ConvertBoundsToDips(System.Drawing.Rectangle bounds)
+    {
+        var source = PresentationSource.FromVisual(this);
+        if (source?.CompositionTarget != null)
+        {
+            Matrix transform = source.CompositionTarget.TransformFromDevice;
+            Point topLeft = transform.Transform(new Point(bounds.Left, bounds.Top));
+            Point bottomRight = transform.Transform(new Point(bounds.Right, bounds.Bottom));
+            return (topLeft.X, topLeft.Y, bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y);
+        }
+
+        return (bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+    }
+
+    private Point TransformDeviceToDip(Point devicePoint)
+    {
+        var source = PresentationSource.FromVisual(this);
+        if (source?.CompositionTarget != null)
+        {
+            return source.CompositionTarget.TransformFromDevice.Transform(devicePoint);
+        }
+        return devicePoint;
     }
 
     private void InitializeDragHandling()
@@ -80,7 +219,7 @@ public partial class OverlayWindow : Window
         if (_viewModel.IsPositionUnlocked)
         {
             _isDragging = true;
-            _dragStartPoint = e.GetPosition(this);
+            _dragStartScreenDip = TransformDeviceToDip(PointToScreen(e.GetPosition(this)));
             _windowStartPos = new Point(Left, Top);
             CaptureMouse();
         }
@@ -92,30 +231,57 @@ public partial class OverlayWindow : Window
         {
             _isDragging = false;
             ReleaseMouseCapture();
+            SaveDraggedOffsets();
         }
     }
 
-    private void OnMouseMove(object sender, MouseEventArgs e)
+    private void OnMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (_isDragging)
         {
-            Point currentPos = e.GetPosition(this);
-            Left = _windowStartPos.X + (currentPos.X - _dragStartPoint.X);
-            Top = _windowStartPos.Y + (currentPos.Y - _dragStartPoint.Y);
+            Point currentScreenDip = TransformDeviceToDip(PointToScreen(e.GetPosition(this)));
+            Left = _windowStartPos.X + (currentScreenDip.X - _dragStartScreenDip.X);
+            Top = _windowStartPos.Y + (currentScreenDip.Y - _dragStartScreenDip.Y);
         }
     }
 
-    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == Key.Escape && _viewModel.IsPositionUnlocked)
         {
             ExitDragMode();
+            e.Handled = true;
         }
     }
 
     private void ExitDragMode()
     {
+        if (_isDragging)
+        {
+            _isDragging = false;
+            ReleaseMouseCapture();
+        }
+
+        SaveDraggedOffsets();
         _viewModel.IsPositionUnlocked = false;
+    }
+
+    private void SaveDraggedOffsets()
+    {
+        var (baseX, baseY) = GetAnchorBasePosition();
+        int offsetX = (int)Math.Round(Left - baseX);
+        int offsetY = (int)Math.Round(Top - baseY);
+
+        _isUpdatingOffsetsFromDrag = true;
+        try
+        {
+            _viewModel.CustomOffsetX = offsetX;
+            _viewModel.CustomOffsetY = offsetY;
+        }
+        finally
+        {
+            _isUpdatingOffsetsFromDrag = false;
+        }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -123,13 +289,10 @@ public partial class OverlayWindow : Window
         const int WM_ACTIVATE = 0x0006;
         const int WM_ACTIVATEAPP = 0x001C;
 
-        if (msg == WM_ACTIVATE || msg == WM_ACTIVATEAPP)
+        if ((msg == WM_ACTIVATE || msg == WM_ACTIVATEAPP) && !_viewModel.IsPositionUnlocked)
         {
-            if (!_viewModel.IsPositionUnlocked)
-            {
-                // Re-apply transparent styles when window is activated
-                ApplyWindowStyles(hwnd);
-            }
+            // Re-apply transparent styles when window is activated
+            ApplyWindowStyles(hwnd);
         }
 
         return IntPtr.Zero;
@@ -137,8 +300,16 @@ public partial class OverlayWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _settingsService.SettingsChanged -= OnSettingsChanged;
+        SizeChanged -= OnOverlaySizeChanged;
+
+        nint hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            HwndSource.FromHwnd(hwnd)?.RemoveHook(WndProc);
+        }
+
         base.OnClosed(e);
-        var hwnd = new WindowInteropHelper(this).Handle;
-        HwndSource.FromHwnd(hwnd)?.RemoveHook(WndProc);
     }
 }

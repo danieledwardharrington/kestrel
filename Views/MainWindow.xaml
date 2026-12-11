@@ -1,19 +1,17 @@
-<Window
+<ui:FluentWindow
     x:Class="Kestrel.Views.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    xmlns:v="clr-namespace:Kestrel.ViewModels"
-    xmlns:m="clr-namespace:Kestrel.Core.Models"
     Title="Kestrel"
-    Width="800"
-    Height="600"
+    Width="760"
+    Height="640"
+    MinWidth="600"
+    MinHeight="480"
     WindowStartupLocation="CenterScreen"
-    Icon="appicon.ico">
-
-    <Window.DataContext>
-        <Binding Mode="OneWay" />
-    </Window.DataContext>
+    WindowBackdropType="Mica"
+    ExtendsContentIntoTitleBar="True"
+    Icon="pack://application:,,,/Assets/appicon.ico">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -21,99 +19,135 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <ui:TitleBar
+            Grid.Row="0"
+            Title="Kestrel" />
+
         <!-- Main Content -->
-        <ScrollViewer Grid.Row="1" Padding="16">
+        <ScrollViewer Grid.Row="1" Padding="20,12,20,20">
             <StackPanel>
-                
-                <!-- General Settings -->
-                <Expander Header="General" Margin="0,0,0,8">
-                    <StackPanel>
-                        <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" Margin="0,0,0,8" />
+
+                <!-- General & Capture Settings -->
+                <Expander Header="General &amp; Capture" IsExpanded="True" Margin="0,0,0,10">
+                    <StackPanel Margin="4">
+                        <TextBlock Text="Theme" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" Margin="0,0,0,10" />
+
+                        <TextBlock Text="Target Mode" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding TargetModes}" SelectedItem="{Binding SelectedTargetMode}" Margin="0,0,0,10" />
+
+                        <TextBlock Text="Target Application (Manual Mode)" Margin="0,0,0,4" />
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox
+                                Grid.Column="0"
+                                ItemsSource="{Binding AvailableProcesses}"
+                                SelectedItem="{Binding SelectedProcess}"
+                                DisplayMemberPath="WindowTitle"
+                                IsEnabled="{Binding IsManualTargetMode}" />
+                            <Button
+                                Grid.Column="1"
+                                Content="Refresh"
+                                Command="{Binding RefreshProcessesCommand}"
+                                Margin="8,0,0,0" />
+                        </Grid>
+
                         <CheckBox Content="Start with Windows" IsChecked="{Binding IsStartupEnabled}" Margin="0,4,0,0" />
-                        <CheckBox Content="Show Overlay on Startup" IsChecked="{Binding IsOverlayVisible}" Margin="0,4,0,0" />
+                        <CheckBox Content="Show Overlay" IsChecked="{Binding IsOverlayVisible}" Margin="0,6,0,0" />
                     </StackPanel>
                 </Expander>
 
                 <!-- Position & Display -->
-                <Expander Header="Position &amp; Display" Margin="0,0,0,8">
-                    <StackPanel>
-                        <Expander Header="Monitor Selection">
-                            <StackPanel>
-                                <ComboBox ItemsSource="{Binding Monitors}" DisplayMemberPath="FriendlyName" SelectedItem="{Binding SelectedMonitor}" Margin="0,0,0,8" />
-                            </StackPanel>
-                        </Expander>
-                        <Expander Header="Overlay Position">
-                            <StackPanel>
-                                <ComboBox ItemsSource="{Binding AnchorPositions}" SelectedItem="{Binding SelectedAnchor}" Margin="0,0,0,8" />
-                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                    <TextBlock Text="Offset X:" Width="60" />
-                                    <TextBox Width="100" Text="{Binding CustomOffsetX}" Margin="4,0,0,0" />
-                                    <TextBlock Text="Offset Y:" Width="60" Margin="8,0,0,0" />
-                                    <TextBox Width="100" Text="{Binding CustomOffsetY}" Margin="4,0,0,0" />
-                                </StackPanel>
-                                <CheckBox Content="Unlock Position (Drag to Move)" IsChecked="{Binding IsPositionUnlocked}" Margin="0,4,0,0" />
-                            </StackPanel>
-                        </Expander>
+                <Expander Header="Position &amp; Display" IsExpanded="True" Margin="0,0,0,10">
+                    <StackPanel Margin="4">
+                        <TextBlock Text="Monitor" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding Monitors}" DisplayMemberPath="FriendlyName" SelectedItem="{Binding SelectedMonitor}" Margin="0,0,0,10" />
+
+                        <TextBlock Text="Anchor Position" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding AnchorPositions}" SelectedItem="{Binding SelectedAnchor}" Margin="0,0,0,10" />
+
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                            <TextBlock Text="Offset X:" Width="64" VerticalAlignment="Center" />
+                            <TextBox Width="90" Text="{Binding CustomOffsetX, UpdateSourceTrigger=PropertyChanged}" Margin="4,0,0,0" />
+                            <TextBlock Text="Offset Y:" Width="64" Margin="16,0,0,0" VerticalAlignment="Center" />
+                            <TextBox Width="90" Text="{Binding CustomOffsetY, UpdateSourceTrigger=PropertyChanged}" Margin="4,0,0,0" />
+                        </StackPanel>
+                        <CheckBox Content="Unlock Position (Drag to Move, Esc to Lock)" IsChecked="{Binding IsPositionUnlocked}" Margin="0,4,0,0" />
                     </StackPanel>
                 </Expander>
 
                 <!-- Appearance -->
-                <Expander Header="Appearance" Margin="0,0,0,8">
-                    <StackPanel>
-                        <Expander Header="Overlay Text">
-                            <StackPanel>
-                                <TextBlock Text="Padding (px):" Margin="0,0,0,4" />
-                                <TextBox Width="100" Text="{Binding Padding}" Margin="0,0,0,8" />
-                                <TextBlock Text="Font Size (pt):" Margin="0,0,0,4" />
-                                <TextBox Width="100" Text="{Binding FontSize}" Margin="0,0,0,8" />
-                                <TextBlock Text="Font Weight:" Margin="0,0,0,4" />
-                                <ComboBox ItemsSource="{Binding FontWeights}" SelectedItem="{Binding SelectedFontWeight}" Margin="0,0,0,8" />
-                                <CheckBox Content="Dynamic FPS Color" IsChecked="{Binding IsDynamicFontColor}" Margin="0,4,0,0" />
-                                <Button Content="Font Color" Margin="0,4,0,0" />
-                                <TextBlock Text="Text Opacity (%):" Margin="0,0,0,4" />
-                                <TextBox Width="100" Text="{Binding TextOpacity}" Margin="0,0,0,8" />
+                <Expander Header="Appearance" Margin="0,0,0,10">
+                    <StackPanel Margin="4">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Width="140" Margin="0,0,16,0">
+                                <TextBlock Text="Padding (0–32 px)" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding Padding, UpdateSourceTrigger=LostFocus}" />
                             </StackPanel>
-                        </Expander>
-                        <Expander Header="Background">
-                            <StackPanel>
-                                <Button Content="Background Color" Margin="0,4,0,0" />
-                                <TextBlock Text="Background Opacity (%):" Margin="0,0,0,4" />
-                                <TextBox Width="100" Text="{Binding BackgroundOpacity}" Margin="0,0,0,8" />
+                            <StackPanel Width="140" Margin="0,0,16,0">
+                                <TextBlock Text="Font Size (12–48 pt)" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding FontSize, UpdateSourceTrigger=LostFocus}" />
                             </StackPanel>
-                        </Expander>
+                            <StackPanel Width="160">
+                                <TextBlock Text="Font Weight" Margin="0,0,0,4" />
+                                <ComboBox ItemsSource="{Binding FontWeights}" DisplayMemberPath="Name" SelectedItem="{Binding SelectedFontWeight}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <CheckBox Content="Dynamic FPS Color (&lt;30 Red, 30–59 Yellow, ≥60 Green)" IsChecked="{Binding IsDynamicFontColor}" Margin="0,4,0,10" />
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Button Command="{Binding PickFontColorCommand}" Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="14" Height="14" CornerRadius="2" BorderThickness="1" BorderBrush="#66FFFFFF" Background="{Binding FontColorPreviewBrush}" Margin="0,0,8,0" />
+                                    <TextBlock Text="Font Color" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock Text="Text Opacity (%):" VerticalAlignment="Center" Margin="8,0,6,0" />
+                            <TextBox Width="80" Text="{Binding TextOpacity, UpdateSourceTrigger=LostFocus}" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <Button Command="{Binding PickBackgroundColorCommand}" Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="14" Height="14" CornerRadius="2" BorderThickness="1" BorderBrush="#66FFFFFF" Background="{Binding BackgroundColorPreviewBrush}" Margin="0,0,8,0" />
+                                    <TextBlock Text="Background Color" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock Text="Background Opacity (%):" VerticalAlignment="Center" Margin="8,0,6,0" />
+                            <TextBox Width="80" Text="{Binding BackgroundOpacity, UpdateSourceTrigger=LostFocus}" />
+                        </StackPanel>
                     </StackPanel>
                 </Expander>
 
                 <!-- OLED & Hotkeys -->
-                <Expander Header="OLED &amp; Hotkeys" Margin="0,0,0,8">
-                    <StackPanel>
-                        <Expander Header="OLED Burn-In Protection">
-                            <StackPanel>
-                                <CheckBox Content="Enable Pixel Shift" IsChecked="{Binding IsOledBurnInProtectionEnabled}" />
-                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                    <TextBlock Text="Shift Distance (px):" Width="100" />
-                                    <TextBox Width="100" Text="{Binding PixelShiftDistance}" Margin="4,0,0,0" />
-                                    <TextBlock Text="Shift Interval (min):" Width="100" Margin="8,0,0,0" />
-                                    <TextBox Width="100" Text="{Binding PixelShiftIntervalMinutes}" Margin="4,0,0,0" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Expander>
-                        <Expander Header="Hotkeys">
-                            <StackPanel>
-                                <ComboBox ItemsSource="{Binding HotkeyModifiers}" SelectedItem="{Binding SelectedHotkeyModifier}" Margin="0,0,0,8" />
-                                <ComboBox ItemsSource="{Binding HotkeyKeys}" SelectedItem="{Binding SelectedHotkeyKey}" Margin="0,0,0,8" />
-                            </StackPanel>
-                        </Expander>
-                        <Expander Header="Close Window Action">
-                            <StackPanel>
-                                <ComboBox ItemsSource="{Binding CloseWindowActions}" SelectedItem="{Binding SelectedCloseWindowAction}" Margin="0,0,0,8" />
-                            </StackPanel>
-                        </Expander>
-                        <Button Content="Reset All Settings" Click="OnResetToDefaults" Margin="0,8,0,0" />
+                <Expander Header="OLED Protection, Hotkeys &amp; Behavior" Margin="0,0,0,10">
+                    <StackPanel Margin="4">
+                        <CheckBox Content="Enable OLED Pixel Shift" IsChecked="{Binding IsOledBurnInProtectionEnabled}" Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <TextBlock Text="Shift Distance (1–15 px):" VerticalAlignment="Center" />
+                            <TextBox Width="70" Text="{Binding PixelShiftDistance, UpdateSourceTrigger=LostFocus}" Margin="8,0,16,0" />
+                            <TextBlock Text="Shift Interval (1–30 min):" VerticalAlignment="Center" />
+                            <TextBox Width="70" Text="{Binding PixelShiftIntervalMinutes, UpdateSourceTrigger=LostFocus}" Margin="8,0,0,0" />
+                        </StackPanel>
+
+                        <TextBlock Text="Toggle Overlay Hotkey" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <ComboBox Width="160" ItemsSource="{Binding HotkeyModifiers}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedHotkeyModifier}" Margin="0,0,8,0" />
+                            <ComboBox Width="90" ItemsSource="{Binding HotkeyKeys}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedHotkeyKey}" />
+                        </StackPanel>
+
+                        <TextBlock Text="Close Window Action" Margin="0,0,0,4" />
+                        <ComboBox Width="200" HorizontalAlignment="Left" ItemsSource="{Binding CloseWindowActions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedCloseWindowAction}" Margin="0,0,0,14" />
+
+                        <Button Content="Reset All Settings" Command="{Binding ResetToDefaultsCommand}" HorizontalAlignment="Left" />
                     </StackPanel>
                 </Expander>
 
             </StackPanel>
         </ScrollViewer>
     </Grid>
-</Window>
+</ui:FluentWindow>

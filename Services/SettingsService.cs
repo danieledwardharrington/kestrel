@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Diagnostics;
 using System.Linq.Expressions;
+using System.Reflection;
+using System.Windows;
 using Kestrel.Core.Models;
 
 /// <summary>
@@ -19,6 +21,11 @@ public class SettingsService
     private readonly JsonSerializerOptions _serializerOptions;
 
     private AppSettings _settings = AppSettings.CreateDefault();
+
+    /// <summary>
+    /// Event raised when settings are updated or reset.
+    /// </summary>
+    public event EventHandler? SettingsChanged;
 
     /// <summary>
     /// Gets the current settings instance.
@@ -40,7 +47,11 @@ public class SettingsService
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             WriteIndented = false,
-            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+            Converters =
+            {
+                new JsonStringEnumConverter(JsonNamingPolicy.CamelCase),
+                new FontWeightJsonConverter()
+            }
         };
 
         string appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -104,6 +115,7 @@ public class SettingsService
     {
         _settings.ResetToDefaults();
         SaveSettings();
+        SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -112,18 +124,17 @@ public class SettingsService
     /// <typeparam name="T">Property type.</typeparam>
     /// <param name="propertyExpression">Lambda expression for the property.</param>
     /// <param name="newValue">New value to set.</param>
-    public void UpdateProperty<T>(Func<AppSettings, T> propertyExpression, T newValue)
+    public void UpdateProperty<T>(Expression<Func<AppSettings, T>> propertyExpression, T newValue)
     {
-        var settings = _settings;
-        var propInfo = typeof(AppSettings).GetProperty("Theme");
-        if (propInfo == null)
+        if (propertyExpression.Body is not MemberExpression member || member.Member is not PropertyInfo propInfo)
             return;
 
-        var currentValue = propInfo.GetValue(settings);
+        var currentValue = propInfo.GetValue(_settings);
         if (!Equals(currentValue, newValue))
         {
-            propInfo.SetValue(settings, newValue);
+            propInfo.SetValue(_settings, newValue);
             SaveSettings();
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -135,6 +146,7 @@ public class SettingsService
     {
         updateAction(_settings);
         SaveSettings();
+        SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -145,5 +157,40 @@ public class SettingsService
     public T GetPropertyValue<T>(Func<AppSettings, T> propertyExpression)
     {
         return propertyExpression(_settings);
+    }
+
+    private sealed class FontWeightJsonConverter : JsonConverter<FontWeight>
+    {
+        public override FontWeight Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int weight))
+            {
+                return FontWeight.FromOpenTypeWeight(Math.Clamp(weight, 1, 999));
+            }
+
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                string? name = reader.GetString();
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    var converter = new FontWeightConverter();
+                    if (converter.ConvertFromInvariantString(name) is FontWeight parsed)
+                    {
+                        return parsed;
+                    }
+                }
+            }
+            else if (reader.TokenType == JsonTokenType.StartObject)
+            {
+                reader.Skip();
+            }
+
+            return FontWeights.SemiBold;
+        }
+
+        public override void Write(Utf8JsonWriter writer, FontWeight value, JsonSerializerOptions options)
+        {
+            writer.WriteNumberValue(value.ToOpenTypeWeight());
+        }
     }
 }

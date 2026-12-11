@@ -4,7 +4,6 @@ C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\Views\MainWindow.g.cs
 C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\Views\OverlayWindow.g.cs
 C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\App.g.cs
 C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\Kestrel_MarkupCompile.cache
-C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\Kestrel_MarkupCompile.lref
 C:\kestrel\bin\Release\net11.0-windows10.0.19041.0\TraceReloggerLib.dll
 C:\kestrel\bin\Release\net11.0-windows10.0.19041.0\Dia2Lib.dll
 C:\kestrel\bin\Release\net11.0-windows10.0.19041.0\x86\KernelTraceControl.dll
@@ -41,3 +40,4 @@ C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\refint\Kestrel.dll
 C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\Kestrel.pdb
 C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\Kestrel.genruntimeconfig.cache
 C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\ref\Kestrel.dll
+C:\kestrel\obj\Release\net11.0-windows10.0.19041.0\Kestrel.sourcelink.json

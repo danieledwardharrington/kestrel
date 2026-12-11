@@ -18,6 +18,16 @@ public class MonitorInfo
     public string FriendlyName { get; set; } = string.Empty;
 
     /// <summary>
+    /// Virtual screen X coordinate of the monitor's left edge (physical pixels).
+    /// </summary>
+    public int Left { get; set; } = 0;
+
+    /// <summary>
+    /// Virtual screen Y coordinate of the monitor's top edge (physical pixels).
+    /// </summary>
+    public int Top { get; set; } = 0;
+
+    /// <summary>
     /// Screen resolution width in pixels.
     /// </summary>
     public int Width { get; set; } = 1920;
@@ -40,11 +50,24 @@ public class MonitorInfo
         return new MonitorInfo
         {
             DeviceName = screen.DeviceName,
-            FriendlyName = screen.DeviceName.Replace("\\\\.\\DISPLAY", "Display "),
+            FriendlyName = screen.DeviceName.Replace("\\\\.\\DISPLAY", "Display ") + (screen.Primary ? " (Primary)" : string.Empty),
+            Left = screen.Bounds.Left,
+            Top = screen.Bounds.Top,
             Width = screen.Bounds.Width,
             Height = screen.Bounds.Height,
             IsPrimary = screen.Primary
         };
+    }
+
+    public override bool Equals(object? obj)
+    {
+        return obj is MonitorInfo other &&
+               string.Equals(DeviceName, other.DeviceName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public override int GetHashCode()
+    {
+        return StringComparer.OrdinalIgnoreCase.GetHashCode(DeviceName ?? string.Empty);
     }
 }
 

@@ -1,65 +1,63 @@
 namespace Kestrel;
 
 using System.Diagnostics;
+using System.Drawing;
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using Kestrel.Core.Interfaces;
 using Kestrel.Core.Models;
-using Kestrel.Interop;
 using Kestrel.Metrics;
 using Kestrel.Services;
 using Kestrel.ViewModels;
-using Microsoft.Extensions.DependencyInjection;
 using Kestrel.Views;
+using Microsoft.Extensions.DependencyInjection;
+using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
+using Forms = System.Windows.Forms;
 
 /// <summary>
 /// Interaction logic for App.xaml
 /// </summary>
 public partial class App : Application
 {
-    private readonly IServiceProvider _serviceProvider;
+    private readonly ServiceProvider _serviceProvider;
     private readonly SettingsService _settingsService;
     private readonly TelemetryEngine _telemetryEngine;
     private readonly MainWindow _mainWindow;
     private readonly OverlayWindow _overlayWindow;
+    private readonly MainViewModel _mainViewModel;
     private HotkeyService? _hotkeyService;
+    private Forms.NotifyIcon? _trayIcon;
+    private Icon? _trayAppIcon;
 
     public App()
     {
         var services = new ServiceCollection();
 
-        // Register services
+        // Register core services
         services.AddSingleton<SettingsService>();
+        services.AddSingleton<StartupService>(_ =>
+            new StartupService(Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty));
+        services.AddSingleton<IMetricProvider, FpsMetricProvider>();
         services.AddSingleton<TelemetryEngine>();
-        services.AddSingleton<StartupService>(sp =>
-            new StartupService(System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty));
-        services.AddSingleton<MainWindow>();
-        services.AddSingleton<OverlayWindow>();
 
-        // Register telemetry engine with dependency injection
-        services.AddScoped<IMetricProvider, FpsMetricProvider>();
-
-        // Register view models
-        services.AddSingleton<MainViewModel>();
+        // Register view models and views
         services.AddSingleton<OverlayViewModel>();
-
-        // Register telemetry engine last to inject all services
-        services.AddSingleton<TelemetryEngine>(sp =>
-        {
-            var engine = new TelemetryEngine();
-            engine.Start();
-            return engine;
-        });
+        services.AddSingleton<MainViewModel>();
+        services.AddSingleton<OverlayWindow>();
+        services.AddSingleton<MainWindow>();
 
         _serviceProvider = services.BuildServiceProvider();
 
         _settingsService = _serviceProvider.GetRequiredService<SettingsService>();
         _telemetryEngine = _serviceProvider.GetRequiredService<TelemetryEngine>();
-        _mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
         _overlayWindow = _serviceProvider.GetRequiredService<OverlayWindow>();
+        _mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
+        _mainViewModel = _serviceProvider.GetRequiredService<MainViewModel>();
 
-        ShutdownMode = ShutdownMode.OnMainWindowClose;
-        Dispatcher.UnhandledException += OnDispatcherUnhandledException;
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
         Exit += OnExit;
     }
 
@@ -67,50 +65,134 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // Register hotkey
+        // Apply theme before showing windows
+        ApplyTheme(_settingsService.Settings.Theme);
+        _mainViewModel.ThemeChanged += ApplyTheme;
+        _mainViewModel.HotkeyChanged += OnHotkeySettingsChanged;
+
+        // Enable metric providers and start telemetry polling
+        foreach (var provider in _serviceProvider.GetServices<IMetricProvider>())
+        {
+            provider.IsEnabled = true;
+        }
+        _mainViewModel.ApplyTargetProcess();
+        _telemetryEngine.Start();
+
+        // Show main settings window first so its HWND exists for global hotkey registration
+        _mainWindow.Show();
+
         _hotkeyService = new HotkeyService(_mainWindow, _settingsService);
         _hotkeyService.HotkeyPressed += OnHotkeyPressed;
         _hotkeyService.Register();
 
-        // Apply theme
-        var theme = _settingsService.Settings.Theme;
-        switch (theme)
+        // Show overlay if enabled in settings
+        if (_settingsService.Settings.IsOverlayVisible)
         {
-            case ApplicationTheme.Light:
-                // Light theme handling
-                break;
-            case ApplicationTheme.System:
-                // System theme handling
-                break;
-            default:
-                // Dark theme (default)
-                break;
+            _overlayWindow.Show();
         }
 
-        // Show main window
-        _mainWindow.Show();
+        InitializeTrayIcon();
+    }
+
+    private void InitializeTrayIcon()
+    {
+        try
+        {
+            var iconStreamInfo = GetResourceStream(new Uri("pack://application:,,,/Assets/appicon.ico"));
+            if (iconStreamInfo != null)
+            {
+                using Stream stream = iconStreamInfo.Stream;
+                _trayAppIcon = new Icon(stream);
+            }
+        }
+        catch
+        {
+            _trayAppIcon = null;
+        }
+
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Open Settings", null, (_, _) => ShowMainWindow());
+        menu.Items.Add("Toggle Overlay", null, (_, _) => _mainViewModel.ToggleOverlayVisibilityFromHotkey());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Exit", null, (_, _) => ExitApplication());
+
+        _trayIcon = new Forms.NotifyIcon
+        {
+            Text = "Kestrel FPS Overlay",
+            Icon = _trayAppIcon ?? SystemIcons.Application,
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        _trayIcon.DoubleClick += (_, _) => ShowMainWindow();
+    }
+
+    private void ShowMainWindow()
+    {
+        if (!_mainWindow.IsVisible)
+        {
+            _mainWindow.Show();
+        }
+        if (_mainWindow.WindowState == WindowState.Minimized)
+        {
+            _mainWindow.WindowState = WindowState.Normal;
+        }
+        _mainWindow.Activate();
+    }
+
+    private void ExitApplication()
+    {
+        _mainWindow.AllowForceClose = true;
+        Shutdown();
+    }
+
+    private static void ApplyTheme(Kestrel.Core.Models.ApplicationTheme theme)
+    {
+        var wpfUiTheme = theme switch
+        {
+            Kestrel.Core.Models.ApplicationTheme.Light => Wpf.Ui.Appearance.ApplicationTheme.Light,
+            Kestrel.Core.Models.ApplicationTheme.System =>
+                ApplicationThemeManager.GetSystemTheme() == SystemTheme.Light
+                    ? Wpf.Ui.Appearance.ApplicationTheme.Light
+                    : Wpf.Ui.Appearance.ApplicationTheme.Dark,
+            _ => Wpf.Ui.Appearance.ApplicationTheme.Dark
+        };
+
+        ApplicationThemeManager.Apply(wpfUiTheme, WindowBackdropType.Mica, true);
+    }
+
+    private void OnHotkeySettingsChanged()
+    {
+        _hotkeyService?.Reregister();
     }
 
     private void OnHotkeyPressed()
     {
-        // Toggle overlay visibility
-        _overlayWindow.Visibility = _overlayWindow.Visibility == Visibility.Visible
-            ? Visibility.Hidden
-            : Visibility.Visible;
+        _mainViewModel.ToggleOverlayVisibilityFromHotkey();
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        Trace.WriteLine($"Unhandled exception: {e.Exception.Message}");
+        Trace.WriteLine($"Unhandled exception: {e.Exception}");
         e.Handled = true;
     }
 
     private void OnExit(object? sender, ExitEventArgs e)
     {
-        // Cleanup on exit
+        _mainViewModel.ThemeChanged -= ApplyTheme;
+        _mainViewModel.HotkeyChanged -= OnHotkeySettingsChanged;
+
+        if (_trayIcon != null)
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+            _trayIcon = null;
+        }
+        _trayAppIcon?.Dispose();
+        _trayAppIcon = null;
+
         _hotkeyService?.Dispose();
         _telemetryEngine.Stop();
-        _telemetryEngine.Dispose();
+        _serviceProvider.Dispose();
         Trace.WriteLine("Application exiting");
     }
 }

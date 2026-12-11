@@ -2,85 +2,70 @@
     x:Class="Kestrel.Views.OverlayWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:v="clr-namespace:Kestrel.ViewModels"
     Title="OverlayWindow"
-    Width="100"
-    Height="50"
+    SizeToContent="WidthAndHeight"
+    MinWidth="64"
+    MinHeight="32"
     WindowStyle="None"
     AllowsTransparency="True"
     Background="Transparent"
     ShowInTaskbar="False"
+    ShowActivated="False"
     Topmost="True"
-    ResizeMode="NoResize"
-    BorderThickness="1"
-    BorderBrush="Transparent">
-
-    <Window.DataContext>
-        <Binding Mode="OneWay" />
-    </Window.DataContext>
+    ResizeMode="NoResize">
 
     <Window.Resources>
         <Style x:Key="OverlayText" TargetType="TextBlock">
             <Setter Property="HorizontalAlignment" Value="Center" />
             <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
             <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
         </Style>
     </Window.Resources>
 
     <Grid>
-        <!-- Border for visual feedback when unlocked -->
-        <Border
-            x:Name="UnlockBorder"
-            BorderThickness="1"
-            BorderBrush="#FF0078D7"
-            CornerRadius="4"
-            Visibility="Hidden">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="BorderThickness" Value="1" />
-                    <Setter Property="BorderBrush" Value="#FF0078D7" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsPositionUnlocked}" Value="True">
-                            <Setter Property="BorderThickness" Value="1" />
-                            <Setter Property="BorderBrush" Value="#FF0078D7" />
-                            <Setter Property="BorderThickness" Value="1" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
-        </Border>
-
         <!-- Content Container with Padding -->
         <Border
-            Padding="{Binding Padding}"
+            Padding="{Binding OverlayPadding}"
+            CornerRadius="6"
             Background="{Binding BackgroundColorBrush}">
             <Border.RenderTransform>
                 <TranslateTransform X="{Binding PixelShiftOffsetX}" Y="{Binding PixelShiftOffsetY}" />
             </Border.RenderTransform>
-            <Grid>
+            <StackPanel
+                Orientation="Horizontal"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center">
                 <!-- FPS Display -->
                 <TextBlock
                     Text="{Binding FpsText}"
                     FontSize="{Binding FontSize}"
+                    FontWeight="{Binding FontWeight}"
                     Foreground="{Binding FontColorBrush}"
                     Opacity="{Binding TextOpacityValue}"
                     Style="{StaticResource OverlayText}"
-                    HorizontalAlignment="Center"
                     VerticalAlignment="Center" />
 
                 <!-- Unit Display -->
                 <TextBlock
                     Text="{Binding UnitText}"
+                    FontWeight="{Binding FontWeight}"
                     Foreground="{Binding FontColorBrush}"
                     Opacity="{Binding TextOpacityValue}"
                     Style="{StaticResource OverlayText}"
-                    Margin="5,0,0,0"
+                    Margin="6,0,0,2"
                     VerticalAlignment="Bottom"
-                    HorizontalAlignment="Right"
                     FontSize="12" />
-            </Grid>
+            </StackPanel>
         </Border>
+
+        <!-- Border for visual feedback and hit-testing when unlocked -->
+        <Border
+            x:Name="UnlockBorder"
+            BorderThickness="1.5"
+            BorderBrush="#FF0078D7"
+            Background="#01000000"
+            CornerRadius="6"
+            Visibility="Hidden" />
     </Grid>
 </Window>

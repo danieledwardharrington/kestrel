@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "dgSpecHash": "GUakGOj39mQ=",
+  "dgSpecHash": "tVleBN+Zk+8=",
   "success": true,
   "projectFilePath": "C:\\kestrel\\Kestrel.csproj",
   "expectedPackageFiles": [
@@ -11,6 +11,9 @@
     "C:\\Users\\danie\\.nuget\\packages\\wpf-ui\\4.3.0\\wpf-ui.4.3.0.nupkg.sha512",
     "C:\\Users\\danie\\.nuget\\packages\\wpf-ui.abstractions\\4.3.0\\wpf-ui.abstractions.4.3.0.nupkg.sha512",
     "C:\\Users\\danie\\.nuget\\packages\\wpf-ui.tray\\4.3.0\\wpf-ui.tray.4.3.0.nupkg.sha512",
+    "C:\\Users\\danie\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x64\\11.0.1\\microsoft.netcore.app.runtime.win-x64.11.0.1.nupkg.sha512",
+    "C:\\Users\\danie\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x64\\11.0.1\\microsoft.windowsdesktop.app.runtime.win-x64.11.0.1.nupkg.sha512",
+    "C:\\Users\\danie\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x64\\11.0.1\\microsoft.aspnetcore.app.runtime.win-x64.11.0.1.nupkg.sha512",
     "C:\\Users\\danie\\.nuget\\packages\\microsoft.windows.sdk.net.ref\\10.0.19041.87\\microsoft.windows.sdk.net.ref.10.0.19041.87.nupkg.sha512"
   ],
   "logs": []

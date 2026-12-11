@@ -33,8 +33,8 @@ public class StartupService
     {
         try
         {
-            var result = RunCommand("schtasks", $"/Query /TN \"{TaskName}\" /FO LIST /V");
-            IsEnabled = !string.IsNullOrEmpty(result) && result.Contains("Kestrel", StringComparison.OrdinalIgnoreCase);
+            var (exitCode, result) = RunSchtasks("/Query", "/TN", TaskName, "/FO", "LIST", "/V");
+            IsEnabled = exitCode == 0 && !string.IsNullOrEmpty(result) && result.Contains(TaskName, StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
@@ -47,13 +47,20 @@ public class StartupService
     /// </summary>
     public void Enable()
     {
+        if (string.IsNullOrWhiteSpace(_exePath))
+            return;
+
         try
         {
-            // Escape the path for command line
-            string escapedPath = _exePath.Replace("\"", "\\\"");
-            string command = $"/Create /TN \"{TaskName}\" /TR \"\\\"{escapedPath}\\\"\" /SC ONLOGON /RL HIGHEST /F";
-            RunCommand("schtasks", command);
-            IsEnabled = true;
+            var (exitCode, _) = RunSchtasks("/Create", "/TN", TaskName, "/TR", $"\"{_exePath}\"", "/SC", "ONLOGON", "/RL", "HIGHEST", "/F");
+            if (exitCode == 0)
+            {
+                IsEnabled = true;
+            }
+            else
+            {
+                CheckStatus();
+            }
         }
         catch (Exception ex)
         {
@@ -68,8 +75,15 @@ public class StartupService
     {
         try
         {
-            RunCommand("schtasks", $"/Delete /TN \"{TaskName}\" /F");
-            IsEnabled = false;
+            var (exitCode, _) = RunSchtasks("/Delete", "/TN", TaskName, "/F");
+            if (exitCode == 0)
+            {
+                IsEnabled = false;
+            }
+            else
+            {
+                CheckStatus();
+            }
         }
         catch (Exception ex)
         {
@@ -78,22 +92,30 @@ public class StartupService
     }
 
     /// <summary>
-    /// Run a command via cmd.exe and return the output.
+    /// Run schtasks.exe directly with structured arguments and return its exit code and output.
     /// </summary>
-    private string RunCommand(string fileName, string arguments)
+    private static (int ExitCode, string Output) RunSchtasks(params string[] arguments)
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "cmd.exe",
-            Arguments = $"/c {fileName} {arguments}",
+            FileName = "schtasks.exe",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true
         };
 
+        foreach (var arg in arguments)
+        {
+            psi.ArgumentList.Add(arg);
+        }
+
         using var process = Process.Start(psi);
-        process?.WaitForExit();
-        return process?.StandardOutput.ReadToEnd() ?? string.Empty;
+        if (process == null)
+            return (-1, string.Empty);
+
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, output);
     }
 }

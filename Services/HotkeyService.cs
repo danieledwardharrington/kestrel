@@ -59,17 +59,22 @@ public class HotkeyService : IDisposable
             if (settings.HotkeyModifiers.HasFlag(HotkeyModifier.Win))
                 modifiers |= Win32Native.MOD_WIN;
 
-            _hwndSource = HwndSource.FromHwnd(new WindowInteropHelper(_ownerWindow).Handle);
+            nint hwnd = new WindowInteropHelper(_ownerWindow).EnsureHandle();
+            _hwndSource = HwndSource.FromHwnd(hwnd);
+            if (_hwndSource == null)
+            {
+                Trace.WriteLine("Failed to obtain HwndSource for hotkey registration.");
+                return;
+            }
+
             _hwndSource.AddHook(HwndHook);
 
-            if (!Win32Native.RegisterHotKey(IntPtr.Zero, HotkeyId, modifiers, (uint)settings.HotkeyKey))
+            if (!Win32Native.RegisterHotKey(hwnd, HotkeyId, modifiers, (uint)settings.HotkeyKey))
             {
-                // Try to register with the owner window handle instead
-                nint hwnd = new WindowInteropHelper(_ownerWindow).Handle;
-                if (!Win32Native.RegisterHotKey(hwnd, HotkeyId, modifiers, (uint)settings.HotkeyKey))
-                {
-                    Trace.WriteLine($"Failed to register hotkey. Modifiers: {modifiers}, VK: {settings.HotkeyKey}");
-                }
+                Trace.WriteLine($"Failed to register hotkey. Modifiers: {modifiers}, VK: {settings.HotkeyKey}");
+                _hwndSource.RemoveHook(HwndHook);
+                _hwndSource = null;
+                return;
             }
 
             _isRegistered = true;
@@ -93,12 +98,14 @@ public class HotkeyService : IDisposable
             if (_hwndSource != null)
             {
                 _hwndSource.RemoveHook(HwndHook);
-                _hwndSource.Dispose();
                 _hwndSource = null;
             }
 
-            Win32Native.UnregisterHotKey(IntPtr.Zero, HotkeyId);
-            Win32Native.UnregisterHotKey(new WindowInteropHelper(_ownerWindow).Handle, HotkeyId);
+            nint hwnd = new WindowInteropHelper(_ownerWindow).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                Win32Native.UnregisterHotKey(hwnd, HotkeyId);
+            }
         }
         catch (Exception ex)
         {
