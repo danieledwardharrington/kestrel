@@ -223,7 +223,8 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _pixelShiftOffsetY, value);
     }
 
-    public string FpsText => _telemetryEngine.GetCurrentValue("FpsMetricProvider").ToString("0");
+    // Steam-style display: whole numbers, rounded (not truncated) like the Steam counter.
+    public string FpsText => Math.Round(_telemetryEngine.GetCurrentValue("FpsMetricProvider")).ToString("0");
 
     public string UnitText => "FPS";
 

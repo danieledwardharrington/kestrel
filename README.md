@@ -9,7 +9,7 @@ Kestrel captures real-time frame presentation telemetry at the OS level with min
 ## Features
 
 ### Telemetry & Capture
-- **OS-Level Frame Tracking:** Reads `Microsoft-Windows-DXGI` and `Microsoft-Windows-DxgKrnl` frame presentation events via ETW at a `1000ms` polling interval.
+- **OS-Level Frame Tracking:** Reads `Microsoft-Windows-DXGI` Present events via ETW at a `1000ms` polling interval and computes FPS the same way Intel PresentMon does — QPC-timestamped presents aggregated in a sliding ~1 second window, reported as `1000 / average frame time` (Steam-counter-style integer display).
 - **Automatic & Manual Targeting:** Tracks the active foreground window automatically or locks onto a specific running application selected from a dropdown.
 - **Extensible Metric Pipeline:** Built around an `IMetricProvider` contract so additional telemetry (frametime, 1% lows, CPU load, GPU temperature) can be added without modifying the overlay or settings architecture.
 
@@ -34,7 +34,7 @@ Kestrel captures real-time frame presentation telemetry at the OS level with min
 
 ## Anti-Cheat Compatibility
 
-Kestrel does not inject DLLs into game processes, hook DirectX/Vulkan graphics pipelines, read process memory (`OpenProcess`), or install low-level input hooks (`SetWindowsHookEx`). Frame counts are observed passively through standard Windows ETW providers—the same OS telemetry mechanism used by Intel PresentMon and NVIDIA FrameView.
+Kestrel does not inject DLLs into game processes, hook DirectX/Vulkan graphics pipelines, read process memory (`OpenProcess`), or install low-level input hooks (`SetWindowsHookEx`). Frame counts are observed passively through standard Windows ETW providers—the same OS telemetry mechanism used by Intel PresentMon and NVIDIA FrameView. Kestrel's FPS algorithm (QPC sliding window, `1000 / average frame time`, integer display) follows the publicly documented PresentMon approach that Steam-style counters approximate.
 
 > **Note on Fullscreen Modes:** Kestrel renders as an external click-through desktop window (`WS_EX_TRANSPARENT | WS_EX_TOPMOST`). It displays over **Windowed** and **Borderless Fullscreen** games (including DirectX 12 and Vulkan games using Windows Flip Model). Games running in legacy **Exclusive Fullscreen** bypass desktop overlays; ETW will continue logging FPS in the background, but the HUD will only be visible in Windowed or Borderless mode.
 
@@ -57,7 +57,8 @@ Kestrel/
 ├── Interop/
 │   └── Win32Native.cs               # P/Invoke declarations (Window styles, Hotkeys, Foreground PID)
 ├── Metrics/
-│   └── FpsMetricProvider.cs         # Real-time ETW DXGI/DxgKrnl frame counter
+│   ├── FpsMetricProvider.cs         # Real-time ETW DXGI Present frame counter (PresentMon-style)
+│   └── FrameRateWindow.cs           # QPC sliding-window FPS estimator (1000 / avg frame time)
 ├── Services/
 │   ├── TelemetryEngine.cs           # 1000ms PeriodicTimer background polling loop
 │   ├── SettingsService.cs           # JSON persistence (%AppData%\Kestrel\settings.json)

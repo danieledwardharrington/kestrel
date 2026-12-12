@@ -7,35 +7,34 @@ using Kestrel.Core.Interfaces;
 using Kestrel.Interop;
 
 /// <summary>
-/// FPS metric provider using ETW to capture frame presentation events from DXGI/DxgKrnl.
+/// FPS metric provider using ETW to capture frame presentation events from DXGI.
+/// The measurement pipeline mirrors Intel PresentMon (the reference implementation for
+/// present-based FPS meters): per-target-PID DXGI Present events are timestamped with QPC,
+/// aggregated in a sliding ~1 second window, and reported as 1000 / average frame time.
 /// Supports both automatic (foreground window) and manual (selected process) modes.
 /// </summary>
 public class FpsMetricProvider : IMetricProvider, IDisposable
 {
     private const string SessionName = "Kestrel-ETW-Session";
     private static readonly Guid DxgiProviderGuid = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
-    private static readonly Guid DxgKrnlProviderGuid = new("802EC45A-1E99-4B83-9920-87C98277BA9D");
 
-    // Microsoft-Windows-DXGI event IDs
+    // Microsoft-Windows-DXGI event IDs: Present_Start and PresentMultiplaneOverlay_Start.
     private const int DxgiPresentStartId = 42;
     private const int DxgiPresentMpoStartId = 55;
 
-    // Microsoft-Windows-DxgKrnl event IDs (fallback for non-DXGI APIs like OpenGL/D3D9)
-    private const int DxgKrnlBlitInfoId = 166;
-    private const int DxgKrnlPresentInfoId = 184;
-
     private readonly object _lock = new();
     private readonly object _countsLock = new();
-    private readonly Dictionary<int, long> _dxgiCounts = new();
-    private readonly Dictionary<int, long> _dxgKrnlCounts = new();
+    private readonly Dictionary<int, FrameRateWindow> _frameWindows = new();
 
     private TraceEventSession? _session;
     private Thread? _processingThread;
     private int? _targetPid;
     private bool _isEnabled;
     private bool _isStarted;
-    private DateTime _lastUpdate = DateTime.MinValue;
     private double _fps;
+    private long _lastPollTick = -1;
+    private long _qpcBase = -1;
+    private long _stopwatchBase = -1;
 
     /// <summary>
     /// Gets the unique ID for this metric provider.
@@ -79,7 +78,7 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
     }
 
     /// <summary>
-    /// Start the ETW session and register for DXGI/DxgKrnl events.
+    /// Start the ETW session and register for DXGI Present events.
     /// </summary>
     public void Start()
     {
@@ -97,24 +96,19 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
                     StopOnDispose = true
                 };
 
+                // Only the DXGI runtime provider is consumed. Kernel-side DxgKrnl events
+                // (Blit/Present_Info) describe the same presents and would double-count
+                // frames if added; PresentMon uses them only for correlation, not counting.
                 session.EnableProvider(
                     DxgiProviderGuid,
                     TraceEventLevel.Informational,
                     0xFFFFFFFFFFFFFFFF
                 );
 
-                // Enable Base keyword (0x1) on DxgKrnl to keep kernel event volume low.
-                session.EnableProvider(
-                    DxgKrnlProviderGuid,
-                    TraceEventLevel.Informational,
-                    0x1
-                );
-
                 session.Source.Dynamic.All += OnDynamicEvent;
 
                 _session = session;
                 _isStarted = true;
-                _lastUpdate = DateTime.UtcNow;
 
                 _processingThread = new Thread(() => ProcessEvents(session))
                 {
@@ -165,9 +159,11 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
 
         lock (_countsLock)
         {
-            _dxgiCounts.Clear();
-            _dxgKrnlCounts.Clear();
+            _frameWindows.Clear();
             _fps = 0;
+            _lastPollTick = -1;
+            _qpcBase = -1;
+            _stopwatchBase = -1;
         }
     }
 
@@ -205,32 +201,51 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
 
     private void OnDynamicEvent(TraceEvent data)
     {
-        if (!_isStarted || data.ProcessID <= 0)
+        if (!_isStarted || data.ProcessID <= 0 || data.ProviderGuid != DxgiProviderGuid)
             return;
 
         int eventId = (int)data.ID;
+        if (eventId != DxgiPresentStartId && eventId != DxgiPresentMpoStartId)
+            return;
 
-        if (data.ProviderGuid == DxgiProviderGuid)
+        // Convert the event's QPC timestamp to Stopwatch ticks so it is directly comparable
+        // with Stopwatch.GetTimestamp() used for the polling window (monotonic, high-resolution).
+#pragma warning disable CS0618 // TimeStampQPC is flagged discouraged but remains the raw QPC source.
+        long qpc = data.TimeStampQPC;
+#pragma warning restore CS0618
+
+        long timestamp = ToStopwatchTicks(qpc);
+
+        lock (_countsLock)
         {
-            if (eventId == DxgiPresentStartId || eventId == DxgiPresentMpoStartId)
+            if (!_frameWindows.TryGetValue(data.ProcessID, out FrameRateWindow? window))
             {
-                lock (_countsLock)
-                {
-                    _dxgiCounts.TryGetValue(data.ProcessID, out long count);
-                    _dxgiCounts[data.ProcessID] = count + 1;
-                }
+                window = new FrameRateWindow();
+                _frameWindows[data.ProcessID] = window;
             }
+
+            window.AddFrame(timestamp);
         }
-        else if (data.ProviderGuid == DxgKrnlProviderGuid)
+    }
+
+    /// <summary>
+    /// Convert a raw QPC event timestamp to Stopwatch ticks by anchoring the two clocks
+    /// together: on first use, sample QueryPerformanceCounter() and Stopwatch.GetTimestamp()
+    /// at the same instant and keep both as origins. Both clocks tick at Stopwatch.Frequency
+    /// on Windows (Stopwatch is a thin wrapper over QPC), so the conversion is a pure offset
+    /// subtraction with no frequency estimate involved.
+    /// </summary>
+    private long ToStopwatchTicks(long qpc)
+    {
+        lock (_countsLock)
         {
-            if (eventId == DxgKrnlPresentInfoId || eventId == DxgKrnlBlitInfoId)
+            if (_qpcBase < 0 || _stopwatchBase < 0)
             {
-                lock (_countsLock)
-                {
-                    _dxgKrnlCounts.TryGetValue(data.ProcessID, out long count);
-                    _dxgKrnlCounts[data.ProcessID] = count + 1;
-                }
+                _qpcBase = Win32Native.GetQpcCounter();
+                _stopwatchBase = Stopwatch.GetTimestamp();
             }
+
+            return _stopwatchBase + (qpc - _qpcBase);
         }
     }
 
@@ -270,44 +285,41 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
     }
 
     /// <summary>
-    /// Update FPS by counting Present events over the elapsed time.
+    /// Update FPS by evaluating the target process's sliding frame-time window.
+    /// Frames are averaged per PresentMon (1000 / mean inter-frame time); when a process
+    /// presents nothing in the window, the last value is held instead of dropping to zero.
     /// </summary>
     /// <returns>The current FPS value.</returns>
     public double UpdateFps()
     {
         int targetPid = ResolveTargetPid();
-        var now = DateTime.UtcNow;
+        long now = Stopwatch.GetTimestamp();
 
         lock (_countsLock)
         {
-            if (_lastUpdate == DateTime.MinValue)
+            if (_lastPollTick < 0)
             {
-                _lastUpdate = now;
+                _lastPollTick = now;
                 return _fps;
             }
 
-            var elapsed = now - _lastUpdate;
-            if (elapsed.TotalSeconds < 0.1)
+            // Skip windows shorter than half the poll interval to avoid noisy readings.
+            double elapsedMs = (now - _lastPollTick) * 1000.0 / Stopwatch.Frequency;
+            if (elapsedMs < 500)
                 return _fps;
 
-            long frames = 0;
-            if (targetPid > 0)
+            _lastPollTick = now;
+
+            if (targetPid > 0 && _frameWindows.TryGetValue(targetPid, out FrameRateWindow? window))
             {
-                if (_dxgiCounts.TryGetValue(targetPid, out long dxgiFrames) && dxgiFrames > 0)
+                double? fps = window.ComputeFps(now);
+                if (fps.HasValue)
                 {
-                    frames = dxgiFrames;
+                    _fps = fps.Value;
                 }
-                else if (_dxgKrnlCounts.TryGetValue(targetPid, out long dxgFrames))
-                {
-                    frames = dxgFrames;
-                }
+                // No frames in the window: hold the last value, like PresentMon does for
+                // processes that pause rendering (minimized/paused games).
             }
-
-            _dxgiCounts.Clear();
-            _dxgKrnlCounts.Clear();
-
-            _fps = frames / elapsed.TotalSeconds;
-            _lastUpdate = now;
 
             return _fps;
         }

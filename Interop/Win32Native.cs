@@ -165,4 +165,21 @@ public static class Win32Native
     public static extern int GetDpiForSystem();
 
     #endregion
+
+    #region High-Resolution Performance Counter
+
+    [DllImport("kernel32.dll")]
+    private static extern bool QueryPerformanceCounter(out long lpPerformanceCount);
+
+    /// <summary>
+    /// Read the raw hardware QPC counter. On Windows this is the same clock underlying
+    /// Stopwatch.GetTimestamp() and ETW event timestamps (TimeStampQPC).
+    /// </summary>
+    public static long GetQpcCounter()
+    {
+        QueryPerformanceCounter(out long qpc);
+        return qpc;
+    }
+
+    #endregion
 }
