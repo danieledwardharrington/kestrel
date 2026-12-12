@@ -17,6 +17,9 @@ bld/
 [Ll]ogs/
 publish/
 
+# Test build artifacts (canonical location for test exes — see AGENTS.md)
+artifacts/
+
 # User-specific files
 *.rsuser
 *.suo
